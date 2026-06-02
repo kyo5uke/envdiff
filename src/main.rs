@@ -81,9 +81,7 @@ fn run() -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-// ---------------------------------------------------------------------------
-// dotenv のパース
-// ---------------------------------------------------------------------------
+// dotenv 形式のパース
 
 /// `KEY=value` 1 件分。value はクオートを外した後の文字列で、空文字もありうる。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,16 +92,23 @@ pub struct Entry {
 
 /// dotenv 形式のテキストを、出現順を保ったままパースする。
 ///
-/// 空行と `#` コメントは飛ばし、先頭の `export ` を許容する。クオートは外し、
+/// 空行と `#` コメントは飛ばし、先頭の `export` を許容する。クオートは外し、
 /// クオート無しの値に付いた末尾の ` # ...` はコメントとして落とす。
 pub fn parse_env(content: &str) -> Vec<Entry> {
+    // Windows のエディタが付ける UTF-8 BOM を先頭から剥がす。
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+
     let mut out = Vec::new();
     for raw in content.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let line = line.strip_prefix("export ").unwrap_or(line);
+        // `export KEY=...`（スペースでもタブでも、複数でも）を許容する。
+        let line = match line.strip_prefix("export") {
+            Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
+            _ => line,
+        };
         let Some(eq) = line.find('=') else { continue };
         let key = line[..eq].trim().to_string();
         if !is_valid_key(&key) {
@@ -122,7 +127,8 @@ fn is_valid_key(key: &str) -> bool {
         Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
         _ => return false,
     }
-    key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    // 先頭は検証済みなので、残りだけ見ればよい。
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// 値の前後のクオートを外す。クオート無しなら ` #` 以降をコメントとして切る。
@@ -142,16 +148,12 @@ fn unquote_value(v: &str) -> String {
     v.to_string()
 }
 
-// ---------------------------------------------------------------------------
-// 差分の算出
-// ---------------------------------------------------------------------------
-
 /// .env が .env.example からズレる 3 パターン。
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct DiffReport {
     /// example にあるのに env に無い（設定し忘れ）。
     pub missing: Vec<String>,
-    /// env にはあるが値が空。
+    /// example に定義されているが env で値が空。
     pub empty: Vec<String>,
     /// env にあるが example に書かれていない（example が古い）。
     pub extra: Vec<String>,
@@ -163,27 +165,32 @@ pub fn diff(example: &[Entry], envf: &[Entry]) -> DiffReport {
 
     let mut report = DiffReport::default();
 
+    let mut seen = BTreeSet::new();
     for e in example {
-        if !env_keys.contains(e.key.as_str()) && !report.missing.contains(&e.key) {
+        if !env_keys.contains(e.key.as_str()) && seen.insert(e.key.as_str()) {
             report.missing.push(e.key.clone());
         }
     }
+
+    // empty は「example に定義されたキー」に限る。未文書化かつ空のキーは extra 側だけで扱う。
+    let (mut seen_empty, mut seen_extra) = (BTreeSet::new(), BTreeSet::new());
     for e in envf {
-        if e.value.is_empty() && !report.empty.contains(&e.key) {
+        if e.value.is_empty()
+            && example_keys.contains(e.key.as_str())
+            && seen_empty.insert(e.key.as_str())
+        {
             report.empty.push(e.key.clone());
         }
-        if !example_keys.contains(e.key.as_str()) && !report.extra.contains(&e.key) {
+        if !example_keys.contains(e.key.as_str()) && seen_extra.insert(e.key.as_str()) {
             report.extra.push(e.key.clone());
         }
     }
     report
 }
 
-// ---------------------------------------------------------------------------
 // 出力
-// ---------------------------------------------------------------------------
 
-/// 値を伏せる。空なら (empty)、それ以外は長さを漏らさないよう固定マスク。
+/// 値を伏せる。空かどうかだけ区別し、長さは漏らさない（非空は固定長マスク）。
 fn mask(value: &str, show: bool) -> String {
     if show {
         return value.to_string();
@@ -278,9 +285,7 @@ fn apply_fix(example_path: &str, extra: &[String]) -> std::io::Result<()> {
     fs::write(example_path, content)
 }
 
-// ---------------------------------------------------------------------------
 // 引数パース
-// ---------------------------------------------------------------------------
 
 #[derive(Debug)]
 struct Args {
@@ -296,7 +301,7 @@ struct Args {
 }
 
 impl Args {
-    fn parse(argv: impl Iterator<Item = String>) -> Result<Args, String> {
+    fn parse(mut argv: impl Iterator<Item = String>) -> Result<Args, String> {
         let mut args = Args {
             example: String::new(),
             env: String::new(),
@@ -309,7 +314,6 @@ impl Args {
             version: false,
         };
         let mut positionals: Vec<String> = Vec::new();
-        let mut argv = argv.peekable();
 
         while let Some(arg) = argv.next() {
             match arg.as_str() {
@@ -384,10 +388,7 @@ EXAMPLES:
     );
 }
 
-// ---------------------------------------------------------------------------
-// 色付け
-// ---------------------------------------------------------------------------
-
+// 色付け。portkill と同設計の自己完結コピー（小さいので共有クレート化はしない）。
 mod color {
     use std::io::IsTerminal;
 
@@ -460,10 +461,6 @@ mod color {
     fn enable_vt() {}
 }
 
-// ---------------------------------------------------------------------------
-// テスト
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,6 +510,13 @@ mod tests {
     }
 
     #[test]
+    fn export_allows_tab_and_extra_spaces() {
+        let entries = parse_env("export\tTABBED=1\nexport   SPACED=2\n");
+        assert_eq!(entries[0].key, "TABBED");
+        assert_eq!(entries[1].key, "SPACED");
+    }
+
+    #[test]
     fn strips_inline_comments_on_unquoted_values() {
         let entries = parse_env("PORT=8080 # http のポート\n");
         assert_eq!(entries[0].value, "8080");
@@ -538,6 +542,13 @@ mod tests {
     }
 
     #[test]
+    fn strips_utf8_bom_before_first_key() {
+        let entries = parse_env("\u{feff}FIRST=1\nSECOND=2\n");
+        assert_eq!(entries[0].key, "FIRST");
+        assert_eq!(entries.len(), 2);
+    }
+
+    #[test]
     fn diff_finds_missing_empty_and_extra() {
         let example = parse_env("A=1\nB=2\nC=3\n");
         let envf = parse_env("A=set\nB=\nD=extra\n");
@@ -545,6 +556,16 @@ mod tests {
         assert_eq!(report.missing, vec!["C".to_string()]);
         assert_eq!(report.empty, vec!["B".to_string()]);
         assert_eq!(report.extra, vec!["D".to_string()]);
+    }
+
+    #[test]
+    fn empty_excludes_undocumented_keys() {
+        // B は example に無く、かつ空。empty ではなく extra にだけ出るべき。
+        let example = parse_env("A=\n");
+        let envf = parse_env("A=\nB=\n");
+        let report = diff(&example, &envf);
+        assert_eq!(report.empty, vec!["A".to_string()]);
+        assert_eq!(report.extra, vec!["B".to_string()]);
     }
 
     #[test]
@@ -562,5 +583,22 @@ mod tests {
         assert_eq!(mask("secret", false), "********");
         assert_eq!(mask("", false), "(empty)");
         assert_eq!(mask("secret", true), "secret");
+    }
+
+    #[test]
+    fn args_defaults_and_positionals() {
+        let d = Args::parse(std::iter::empty()).unwrap();
+        assert_eq!(d.example, ".env.example");
+        assert_eq!(d.env, ".env");
+
+        let a = Args::parse(["a.example", "b.env", "--ci"].iter().map(|s| s.to_string())).unwrap();
+        assert_eq!(a.example, "a.example");
+        assert_eq!(a.env, "b.env");
+        assert!(a.ci);
+    }
+
+    #[test]
+    fn args_reject_unknown_option() {
+        assert!(Args::parse(["--nope"].iter().map(|s| s.to_string())).is_err());
     }
 }
