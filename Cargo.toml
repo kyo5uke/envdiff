@@ -1,0 +1,21 @@
+[package]
+name = "envdiff"
+version = "0.1.0"
+edition = "2021"
+description = ".env と .env.example のズレを検出するCLI。依存ゼロ。"
+license = "MIT"
+repository = "https://github.com/kyo5uke/envdiff"
+readme = "README.md"
+keywords = ["dotenv", "env", "cli", "ci", "configuration"]
+categories = ["command-line-utilities", "development-tools"]
+
+[[bin]]
+name = "envdiff"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
