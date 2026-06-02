@@ -46,10 +46,12 @@ envdiff .env.example .env.prod   # compare specific files
 
 | Option | Description |
 | --- | --- |
+| `--example <FILE>` | Set the reference file explicitly (default `.env.example`) |
+| `--env <FILE>` | Set the env file to check explicitly (default `.env`) |
 | `--ci` | Exit 1 if there is drift (missing / empty keys) |
 | `--strict` | With `--ci`, also fail on undocumented keys |
 | `--fix` | Append undocumented keys to `.env.example` as blank templates |
-| `--show-values` | Print values instead of masking them |
+| `--show-values` | Print real values instead of masking them |
 | `--no-color` | Disable colored output (also respects `NO_COLOR`) |
 
 Exit codes: `0` (in sync) / `1` (drift with `--ci`) / `2` (error).

@@ -1,6 +1,6 @@
 [package]
 name = "envdiff"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = ".env と .env.example のズレを検出するCLI。"
 license = "MIT"
