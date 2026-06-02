@@ -2,7 +2,7 @@
 name = "envdiff"
 version = "0.1.0"
 edition = "2021"
-description = ".env と .env.example のズレを検出するCLI。依存ゼロ。"
+description = ".env と .env.example のズレを検出するCLI。"
 license = "MIT"
 repository = "https://github.com/kyo5uke/envdiff"
 readme = "README.md"

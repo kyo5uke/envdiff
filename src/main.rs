@@ -1,6 +1,4 @@
 //! envdiff — .env と .env.example のズレを検出する CLI。
-//!
-//! 依存ゼロ（標準ライブラリのみ）。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

@@ -1,6 +1,6 @@
 # envdiff
 
-`.env` と `.env.example` のズレを検出するシンプルな CLI。依存ゼロ。
+`.env` と `.env.example` のズレを検出するシンプルな CLI。
 
 [![CI](https://github.com/kyo5uke/envdiff/actions/workflows/ci.yml/badge.svg)](https://github.com/kyo5uke/envdiff/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -33,7 +33,7 @@ envdiff .env.example ↔ .env
 
 ## 特徴
 
-- 依存ゼロ。Rust の標準ライブラリだけで動く単一バイナリ。`npm install` も監査も不要。
+- Rust の標準ライブラリだけで動く単一バイナリ。`npm install` も監査も不要。
 - 値はマスク表示（`********`）。どのキーがズレているかだけを出力し、中身は出さない。
 - `--ci` でズレがあれば終了コード 1 を返すので、設定漏れを本番ではなく CI で止められる。
 - `--fix` で `.env.example` に未記載のキーを書き戻し、ドキュメントが腐らないようにできる。
